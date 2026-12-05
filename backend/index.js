@@ -12,11 +12,10 @@ const app = express();
 const PORT = process.env.PORT || 5001;
 
 /* ======================= CORS ======================= */
-app.use(
-  cors({
-    origin: "http://localhost:5173",
-  })
-);
+origin: [
+  "http://localhost:5173",
+  process.env.FRONTEND_URL
+].filter(Boolean)
 
 /* ======================= BODY ======================= */
 app.use(express.json());
