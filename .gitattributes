@@ -1,0 +1,2 @@
+backend/deepfake/models/deepfake_xception.h5 filter=lfs diff=lfs merge=lfs -text
+backend/deepfake/models/haarcascade_frontalface_default.xml filter=lfs diff=lfs merge=lfs -text

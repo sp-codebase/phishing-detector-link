@@ -1,21 +1,13 @@
+
 const express = require("express");
 const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
-const cors = require("cors");
 const axios = require("axios");
 const FormData = require("form-data");
 
 const router = express.Router();
 
-/* ======================= CORS ======================= */
-router.use(cors({
-  origin: "http://localhost:5173",
-  methods: ["POST", "OPTIONS"],
-  allowedHeaders: ["Content-Type"],
-}));
-
-/* ======================= FILE UPLOAD SETUP ======================= */
 const UPLOAD_DIR = path.join(__dirname, "..", "uploads");
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -27,44 +19,47 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage });
 
-/* ======================= MAIN ROUTE ======================= */
-router.post("/detect", upload.single("file"), async (req, res) => {
+const FLASK_API_URL =
+  process.env.FLASK_API_URL || "http://127.0.0.1:5000";
 
+router.post("/detect", upload.single("file"), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "No image uploaded" });
   }
 
   try {
-    console.log("📸 File received:", req.file.path);
+    console.log("File received:", req.file.path);
 
     const form = new FormData();
     form.append("file", fs.createReadStream(req.file.path));
 
-    // ✅ FIXED → match Python route
     const response = await axios.post(
-      "http://127.0.0.1:5000/deepfake",
+      `${FLASK_API_URL}/deepfake`,
       form,
       {
         headers: form.getHeaders(),
-        timeout: 60000
+        timeout: 120000,
       }
     );
-
-    fs.unlink(req.file.path, () => {});
 
     return res.json({
       success: true,
       source: "python-flask",
-      result: response.data
+      result: response.data,
     });
 
   } catch (err) {
-    console.error("❌ Deepfake detection error:", err.message);
+    console.error("Deepfake detection error:", err.message);
 
     return res.status(500).json({
       error: "Deepfake detection failed",
-      details: err.response?.data || err.message
+      details: err.response?.data || err.message,
     });
+
+  } finally {
+    if (req.file?.path) {
+      fs.unlink(req.file.path, () => {});
+    }
   }
 });
 

@@ -31,5 +31,4 @@ backend/.env
 .venv/
 backend/.venv/
 
-backend/deepfake/models/
 *.h5
