@@ -1,16 +1,36 @@
 import os
+
+# ======================================================
+# ENVIRONMENT CONFIGURATION
+# ======================================================
+
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["TF_NUM_INTRAOP_THREADS"] = "1"
+os.environ["TF_NUM_INTEROP_THREADS"] = "1"
+
+# ======================================================
+# IMPORTS
+# ======================================================
 
 import cv2
 import numpy as np
+import tensorflow as tf
+
 from tensorflow.keras.models import load_model
 from tensorflow.keras.applications.xception import preprocess_input
+
+# Limit TensorFlow and OpenCV threads
+tf.config.threading.set_intra_op_parallelism_threads(1)
+tf.config.threading.set_inter_op_parallelism_threads(1)
+
+cv2.setNumThreads(1)
 
 # ======================================================
 # PATHS & CONSTANTS
 # ======================================================
 
-BASE_DIR = os.path.dirname(__file__)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 MODEL_PATH = os.path.join(
     BASE_DIR, "..", "models", "deepfake_xception.h5"
@@ -26,11 +46,21 @@ IMG_SIZE = 299
 # LOAD MODEL & FACE DETECTOR
 # ======================================================
 
-model = load_model(MODEL_PATH, compile=False)
+print("Loading Xception deepfake detection model...")
+
+model = load_model(
+    MODEL_PATH,
+    compile=False
+)
+
+print("Xception model loaded successfully.")
 
 face_cascade = cv2.CascadeClassifier(FACE_CASCADE_PATH)
+
 if face_cascade.empty():
-    raise RuntimeError("❌ Haarcascade not loaded")
+    raise RuntimeError("Haarcascade not loaded")
+
+print("Haarcascade loaded successfully.")
 
 # ======================================================
 # HELPER: BUILD SCHEMA CLAIM
@@ -50,7 +80,11 @@ def build_claim(claim, explanation, type_, category, value):
 # ======================================================
 
 def extract_face(image_bgr):
-    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+
+    gray = cv2.cvtColor(
+        image_bgr,
+        cv2.COLOR_BGR2GRAY
+    )
 
     faces = face_cascade.detectMultiScale(
         gray,
@@ -62,7 +96,12 @@ def extract_face(image_bgr):
     if len(faces) == 0:
         return None
 
-    x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+    # Select the largest detected face
+    x, y, w, h = max(
+        faces,
+        key=lambda f: f[2] * f[3]
+    )
+
     return image_bgr[y:y+h, x:x+w]
 
 # ======================================================
@@ -70,18 +109,47 @@ def extract_face(image_bgr):
 # ======================================================
 
 def preprocess_image(face_bgr):
-    face_rgb = cv2.cvtColor(face_bgr, cv2.COLOR_BGR2RGB)
-    face_rgb = cv2.resize(face_rgb, (IMG_SIZE, IMG_SIZE))
-    face_rgb = np.expand_dims(face_rgb, axis=0)
+
+    face_rgb = cv2.cvtColor(
+        face_bgr,
+        cv2.COLOR_BGR2RGB
+    )
+
+    face_rgb = cv2.resize(
+        face_rgb,
+        (IMG_SIZE, IMG_SIZE)
+    )
+
+    face_rgb = face_rgb.astype(np.float32)
+
+    face_rgb = np.expand_dims(
+        face_rgb,
+        axis=0
+    )
+
     return preprocess_input(face_rgb)
 
 # ======================================================
-# MAIN ANALYSIS FUNCTION (IMAGE ONLY)
+# MAIN ANALYSIS FUNCTION
 # ======================================================
 
 def analyze_uploaded_file(file):
-    file_bytes = np.frombuffer(file.read(), np.uint8)
-    image = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+
+    file_bytes = np.frombuffer(
+        file.read(),
+        np.uint8
+    )
+
+    if file_bytes.size == 0:
+        return {
+            "status": "failed",
+            "error": "Empty image file"
+        }
+
+    image = cv2.imdecode(
+        file_bytes,
+        cv2.IMREAD_COLOR
+    )
 
     if image is None:
         return {
@@ -89,10 +157,15 @@ def analyze_uploaded_file(file):
             "error": "Invalid image file"
         }
 
+    # Extract face
     face = extract_face(image)
 
-    # ---------------- NO FACE CASE ----------------
+    # --------------------------------------------------
+    # NO FACE CASE
+    # --------------------------------------------------
+
     if face is None:
+
         return {
             "status": "completed",
             "result": {
@@ -112,17 +185,26 @@ def analyze_uploaded_file(file):
             }
         }
 
-    # ---------------- MODEL PREDICTION ----------------
+    # --------------------------------------------------
+    # MODEL PREDICTION
+    # --------------------------------------------------
+
     processed = preprocess_image(face)
 
-    # Average multiple runs for stability
-    preds = []
-    for _ in range(3):
-        preds.append(float(model.predict(processed, verbose=0)[0][0]))
+    # Run inference once instead of three identical runs
+    prediction = float(
+        model.predict(
+            processed,
+            verbose=0
+        )[0][0]
+    )
 
-    prediction = float(np.mean(preds))
+    print("Model prediction:", prediction)
 
-    # ---------------- SCHEMA CLAIM LOGIC ----------------
+    # --------------------------------------------------
+    # SCHEMA CLAIM LOGIC
+    # --------------------------------------------------
+
     claims = {
         "benign": [],
         "suspect": [],
@@ -131,6 +213,7 @@ def analyze_uploaded_file(file):
 
     # High confidence AI-generated
     if prediction >= 0.85:
+
         claims["critical"].append(
             build_claim(
                 "AI_GENERATED",
@@ -143,6 +226,7 @@ def analyze_uploaded_file(file):
 
     # Uncertain zone
     elif prediction >= 0.6:
+
         claims["suspect"].append(
             build_claim(
                 "UNCERTAIN_FACE",
@@ -155,6 +239,7 @@ def analyze_uploaded_file(file):
 
     # Likely real
     else:
+
         claims["benign"].append(
             build_claim(
                 "REAL_FACE",
@@ -165,7 +250,10 @@ def analyze_uploaded_file(file):
             )
         )
 
-    # ---------------- FINAL RESPONSE ----------------
+    # --------------------------------------------------
+    # FINAL RESPONSE
+    # --------------------------------------------------
+
     return {
         "status": "completed",
         "result": {
