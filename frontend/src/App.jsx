@@ -32,7 +32,7 @@ export default function App() {
   }
 
   useEffect(() => {
-  phishingApi.get("/api/health").catch(console.error);
+  //phishingApi.get("/api/health").catch(console.error);
 }, []);
 
   return (
